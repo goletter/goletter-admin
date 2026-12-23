@@ -11,6 +11,7 @@ import { notification } from 'ant-design-vue';
 import { defineStore } from 'pinia';
 
 import { getPermissionApi, getUserInfoApi, loginApi, logoutApi } from '#/api';
+import { resetSecureSession } from '#/api/secure-channel';
 import { $t } from '#/locales';
 
 export const useAuthStore = defineStore('auth', () => {
@@ -33,6 +34,9 @@ export const useAuthStore = defineStore('auth', () => {
     let userInfo: null | UserInfo = null;
     try {
       loginLoading.value = true;
+
+      // 新一次登录前丢弃旧会话，避免复用上一个用户绑定的 sid（后端会返回 403）
+      resetSecureSession();
 
       const res = await loginApi({
         username: params.username,
@@ -88,6 +92,7 @@ export const useAuthStore = defineStore('auth', () => {
     } catch {
       // 不做任何处理
     }
+    resetSecureSession();
     resetAllStores();
     accessStore.setLoginExpired(false);
 

@@ -1,4 +1,9 @@
 import { baseRequestClient, requestClient } from '#/api/request';
+import {
+  ensureSecureSession,
+  SECURE_CHANNEL_DEFAULT,
+  secureConfig,
+} from '#/api/secure-channel';
 
 export namespace AuthApi {
   /** 登录接口参数 */
@@ -22,7 +27,15 @@ export namespace AuthApi {
  * 登录
  */
 export async function loginApi(data: AuthApi.LoginParams) {
-  const res = await requestClient.post('/admin/auth/login', data);
+  // 登录走明文（HTTPS），成功后再握手建立加密通道
+  const res = await requestClient.post(
+    '/admin/auth/login',
+    data,
+    secureConfig(false),
+  );
+  if (res.data?.token && SECURE_CHANNEL_DEFAULT) {
+    await ensureSecureSession(baseRequestClient);
+  }
   return res.data; // 这样直接返回 { token: ... }
 }
 

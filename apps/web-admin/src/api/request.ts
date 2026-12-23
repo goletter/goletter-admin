@@ -18,8 +18,23 @@ import { message } from 'ant-design-vue';
 import { useAuthStore } from '#/store';
 
 import { refreshTokenApi } from './core';
+import {
+  ensureSecureSession,
+  getSecureSession,
+  isEncryptedBody,
+  isSecureRequest,
+  openPayload,
+  resetSecureSession,
+  SECURE_HEADER,
+  sealPayload,
+} from './secure-channel';
 
 const { apiURL } = useAppConfig(import.meta.env, import.meta.env.PROD);
+
+// 基础客户端：不挂业务拦截器，用于握手等底层请求，也用于加密会话 428 时的重放
+export const baseRequestClient = new RequestClient({ baseURL: apiURL });
+
+const BODY_METHODS = new Set(['DELETE', 'PATCH', 'POST', 'PUT']);
 
 function createRequestClient(baseURL: string, options?: RequestClientOptions) {
   const client = new RequestClient({
@@ -68,7 +83,73 @@ function createRequestClient(baseURL: string, options?: RequestClientOptions) {
       // config.headers.Authorization = formatToken(accessStore.accessToken);
       config.headers.Authorization = accessStore.accessToken;
       config.headers['Accept-Language'] = preferences.app.locale;
+
+      // 加密通道：未开启则保持明文，不带 X-SC-Session-Id
+      if (!isSecureRequest(config)) {
+        return config;
+      }
+
+      const sc = await ensureSecureSession(baseRequestClient);
+      config.headers[SECURE_HEADER] = sc.sid;
+
+      const method = (config.method || 'GET').toUpperCase();
+      const hasBody =
+        BODY_METHODS.has(method) &&
+        config.data !== undefined &&
+        config.data !== null &&
+        !(config.data instanceof FormData); // 文件上传后端不解密 multipart
+      if (hasBody) {
+        // 保留明文，428 重握手后可用新密钥重新加密
+        Object.assign(config, { _scRawData: config.data });
+        config.data = await sealPayload(config.data, sc);
+      }
+
       return config;
+    },
+  });
+
+  // 加密通道响应处理：解密 data；428 时重新握手并重放一次。
+  // 必须注册在 defaultResponseInterceptor 之前，保证其拿到的是明文 data。
+  client.addResponseInterceptor({
+    fulfilled: async (response) => {
+      const body = response.data;
+      if (isEncryptedBody(body)) {
+        const sc = getSecureSession();
+        if (!sc) {
+          throw new Error('安全通道会话已失效，请重试');
+        }
+        response.data = { ...body, data: await openPayload(body.data, sc) };
+      }
+      return response;
+    },
+    rejected: async (error) => {
+      const config = error?.config;
+      if (
+        error?.response?.status !== 428 ||
+        !config ||
+        config._scRetried ||
+        !isSecureRequest(config)
+      ) {
+        throw error;
+      }
+
+      // 会话过期或未握手：重新握手，用新密钥重放一次
+      config._scRetried = true;
+      resetSecureSession();
+      const sc = await ensureSecureSession(baseRequestClient);
+      config.headers[SECURE_HEADER] = sc.sid;
+      if (config._scRawData !== undefined) {
+        config.data = await sealPayload(config._scRawData, sc);
+      }
+
+      const retried = await baseRequestClient.request<any>(config.url, config);
+      if (isEncryptedBody(retried?.data)) {
+        retried.data = {
+          ...retried.data,
+          data: await openPayload(retried.data.data, sc),
+        };
+      }
+      return retried;
     },
   });
 
@@ -126,5 +207,3 @@ function createRequestClient(baseURL: string, options?: RequestClientOptions) {
 export const requestClient = createRequestClient(apiURL, {
   responseReturn: 'body',
 });
-
-export const baseRequestClient = new RequestClient({ baseURL: apiURL });
