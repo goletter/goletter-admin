@@ -116,11 +116,30 @@
   overflow: hidden;
 }
 
+/* 短请求保留当前表格，加载层仍拦截重复点击。 */
+.vxe-loading.is--visible:has(.vben-grid-skeleton) {
+  animation: vben-grid-loading-delay 180ms step-end;
+}
+
+@keyframes vben-grid-loading-delay {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.vxe-loading > .vxe-loading--wrapper:has(> .vben-grid-skeleton) {
+  height: 100%;
+}
+
 .vben-grid-skeleton {
   position: absolute;
   inset: 0;
-  overflow: hidden;
   padding: 12px 16px;
+  overflow: hidden;
   background: hsl(var(--background));
 }
 
@@ -135,8 +154,8 @@
 .vben-grid-skeleton-cell {
   flex: 1;
   height: 16px;
-  border-radius: 4px;
   background: hsl(var(--accent));
+  border-radius: 4px;
   animation: vben-grid-skeleton-pulse 1.5s ease-in-out infinite;
 }
 

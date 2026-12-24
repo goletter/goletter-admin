@@ -322,6 +322,8 @@ async function init() {
   );
 }
 
+watch(showSearchForm, () => gridRef.value?.recalculate(), { flush: 'post' });
+
 // formOptions支持响应式
 watch(
   formOptions,
