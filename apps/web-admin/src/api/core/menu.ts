@@ -14,6 +14,8 @@ function filterRouteMenus(
     .filter((route) => route.type !== 'button')
     .map(({ children, ...route }) => {
       const menuRoute = route as RouteRecordStringComponent;
+      // 菜单切换时缓存页面，保留筛选表单及列表状态。
+      menuRoute.meta = { ...menuRoute.meta, keepAlive: true };
       const menuChildren = children ? filterRouteMenus(children) : [];
 
       if (menuChildren.length > 0) {

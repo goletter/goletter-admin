@@ -115,3 +115,39 @@
 .vxe-grid--layout-body-content-wrapper {
   overflow: hidden;
 }
+
+.vben-grid-skeleton {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  padding: 12px 16px;
+  background: hsl(var(--background));
+}
+
+.vben-grid-skeleton-row {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  height: 48px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.vben-grid-skeleton-cell {
+  flex: 1;
+  height: 16px;
+  border-radius: 4px;
+  background: hsl(var(--accent));
+  animation: vben-grid-skeleton-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes vben-grid-skeleton-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vben-grid-skeleton-cell {
+    animation: none;
+  }
+}

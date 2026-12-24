@@ -1,10 +1,13 @@
 import type { Recordable } from '@vben/types';
 
-import { h } from 'vue';
+import { h, onActivated, onDeactivated } from 'vue';
 
 import { IconifyIcon } from '@vben/icons';
 import { $te } from '@vben/locales';
-import { setupVbenVxeTable, useVbenVxeGrid } from '@vben/plugins/vxe-table';
+import {
+  setupVbenVxeTable,
+  useVbenVxeGrid as useBaseVbenVxeGrid,
+} from '@vben/plugins/vxe-table';
 import { get, isFunction, isString } from '@vben/utils';
 
 import { objectOmit } from '@vueuse/core';
@@ -276,6 +279,26 @@ setupVbenVxeTable({
   },
   useVbenForm,
 });
+
+// 返回缓存页面时刷新数据，保留筛选条件及当前分页。
+const useVbenVxeGrid: typeof useBaseVbenVxeGrid = (options) => {
+  const result = useBaseVbenVxeGrid(options);
+  const [, gridApi] = result;
+  let wasDeactivated = false;
+
+  onDeactivated(() => {
+    wasDeactivated = true;
+  });
+  onActivated(() => {
+    if (!wasDeactivated) return;
+    wasDeactivated = false;
+    if (gridApi.state?.gridOptions?.proxyConfig?.ajax?.query) {
+      void gridApi.query();
+    }
+  });
+
+  return result;
+};
 
 export { useVbenVxeGrid };
 export type OnActionClickParams<T = Recordable<any>> = {

@@ -37,7 +37,7 @@ import {
   mergeWithArrayOverride,
 } from '@vben/utils';
 
-import { VbenHelpTooltip, VbenLoading } from '@vben-core/shadcn-ui';
+import { VbenHelpTooltip } from '@vben-core/shadcn-ui';
 
 import { VxeButton } from 'vxe-pc-ui';
 import { VxeGrid, VxeUI } from 'vxe-table';
@@ -464,7 +464,24 @@ onUnmounted(() => {
       <!-- loading -->
       <template #loading>
         <slot name="loading">
-          <VbenLoading :spinning="true" />
+          <div class="vben-grid-skeleton" role="status" aria-label="Loading">
+            <div
+              v-for="row in 8"
+              :key="row"
+              class="vben-grid-skeleton-row"
+              aria-hidden="true"
+            >
+              <span
+                v-for="column in Math.max(
+                  1,
+                  options.columns?.filter((item) => item.visible !== false)
+                    .length || 5,
+                )"
+                :key="column"
+                class="vben-grid-skeleton-cell"
+              ></span>
+            </div>
+          </div>
         </slot>
       </template>
       <!-- 统一控状态 -->
