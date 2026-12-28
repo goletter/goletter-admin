@@ -11,6 +11,8 @@
  */
 import type { RequestClient, RequestClientConfig } from '@vben/request';
 
+import { useAccessStore } from '@vben/stores';
+
 /** 全局默认是否加密；未显式指定 secure 的请求跟随此值 */
 export const SECURE_CHANNEL_DEFAULT =
   import.meta.env.VITE_SECURE_CHANNEL === 'true';
@@ -95,11 +97,17 @@ export function resetSecureSession() {
 
 async function createSecureSession(
   baseClient: RequestClient,
+  accessToken: string,
 ): Promise<SecureSession> {
   const { subtle } = globalThis.crypto;
+  const headers = { Authorization: accessToken };
 
   // 1. 握手：获取服务端 RSA 公钥
-  const handshakeRes = await baseClient.post<any>('/merchant/channel/handshake');
+  const handshakeRes = await baseClient.post<any>(
+    '/merchant/channel/handshake',
+    undefined,
+    { headers },
+  );
   const { key_id: keyId, public_key: publicKey } = unwrapBody(handshakeRes);
   if (!keyId || !publicKey) {
     throw new Error('安全通道握手失败');
@@ -124,11 +132,15 @@ async function createSecureSession(
     );
 
   // 3. 交换密钥，换取 sid
-  const exchangeRes = await baseClient.post<any>('/merchant/channel/exchange', {
-    key_id: keyId,
-    req_key: await wrap(reqRaw),
-    res_key: await wrap(resRaw),
-  });
+  const exchangeRes = await baseClient.post<any>(
+    '/merchant/channel/exchange',
+    {
+      key_id: keyId,
+      req_key: await wrap(reqRaw),
+      res_key: await wrap(resRaw),
+    },
+    { headers },
+  );
   const sid: string | undefined = unwrapBody(exchangeRes).sid;
   if (!sid) {
     throw new Error('安全通道密钥交换失败');
@@ -146,15 +158,22 @@ async function createSecureSession(
 /**
  * 获取可用会话；没有则握手。并发调用共享同一次握手。
  * @param baseClient 不带业务拦截器的基础客户端（baseRequestClient），避免递归进入加密拦截器
+ * @param accessToken 登录时传入尚未写入 store 的新令牌，重新握手时使用当前令牌
  */
 export async function ensureSecureSession(
   baseClient: RequestClient,
+  accessToken?: string,
 ): Promise<SecureSession> {
   if (session) return session;
   if (pending) return pending;
 
+  const token = accessToken ?? useAccessStore().accessToken;
+  if (!token) {
+    throw new Error('建立安全通道需要登录凭证');
+  }
+
   const gen = generation;
-  const task = createSecureSession(baseClient).then((created) => {
+  const task = createSecureSession(baseClient, token).then((created) => {
     if (gen === generation) {
       session = created;
     }

@@ -1,4 +1,5 @@
 import { useAppConfig } from '@vben/hooks';
+import { useAccessStore } from '@vben/stores';
 
 import { baseRequestClient, requestClient } from '#/api/request';
 
@@ -13,7 +14,7 @@ const { apiURL } = useAppConfig(import.meta.env, import.meta.env.PROD);
 
 /** 换票接口（需登录 Authorization） */
 const SSE_TICKET_URL = '/admin/sse/ticket';
-/** SSE 长连接（用 ticket，不带 Authorization） */
+/** SSE 长连接（同时需要 ticket 和 Authorization） */
 const SSE_CONNECT_PATH = '/admin/sse/connect';
 
 export interface SseOptions {
@@ -156,10 +157,7 @@ async function readErrorMessage(response: Response): Promise<string> {
   return `SSE 连接失败（HTTP ${response.status}）`;
 }
 
-async function openSecureSseStream(
-  url: string,
-  handlers: SseStreamHandlers,
-): Promise<SseStream> {
+function openSseStream(url: string, handlers: SseStreamHandlers): SseStream {
   const abort = new AbortController();
   let closed = false;
 
@@ -169,18 +167,27 @@ async function openSecureSseStream(
   };
 
   const connectOnce = async (retried: boolean): Promise<Response> => {
-    const session = await ensureSecureSession(baseRequestClient);
+    const { accessToken } = useAccessStore();
+    if (!accessToken) {
+      throw new Error('建立 SSE 连接需要登录凭证');
+    }
+    const headers: Record<string, string> = {
+      Accept: 'text/event-stream',
+      Authorization: accessToken,
+    };
+    if (SECURE_CHANNEL_DEFAULT) {
+      const session = await ensureSecureSession(baseRequestClient, accessToken);
+      headers[SECURE_HEADER] = session.sid;
+    }
+
     const response = await fetch(url, {
       cache: 'no-store',
-      headers: {
-        Accept: 'text/event-stream',
-        [SECURE_HEADER]: session.sid,
-      },
+      headers,
       signal: abort.signal,
     });
 
     // 428 发生在 ticket 消费之前，可用同一张票重新握手后再连一次
-    if (response.status === 428 && !retried) {
+    if (SECURE_CHANNEL_DEFAULT && response.status === 428 && !retried) {
       resetSecureSession();
       return connectOnce(true);
     }
@@ -231,50 +238,13 @@ async function openSecureSseStream(
   return { close };
 }
 
-function openNativeSseStream(
-  url: string,
-  eventNames: string[],
-  handlers: SseStreamHandlers,
-): SseStream {
-  const es = new EventSource(url);
-
-  const handleEvent = (eventName: string) => (e: Event) => {
-    handlers.onEvent(eventName, String((e as MessageEvent).data ?? ''));
-  };
-  const eventListeners = eventNames.map((name) => {
-    const listener = handleEvent(name);
-    es.addEventListener(name, listener);
-    return { listener, name };
-  });
-
-  const onOpen = () => {
-    handlers.onOpen();
-  };
-  const onError = () => {
-    handlers.onError(new Error('SSE 连接异常'));
-  };
-  es.addEventListener('open', onOpen);
-  es.addEventListener('error', onError);
-
-  return {
-    close() {
-      for (const { listener, name } of eventListeners) {
-        es.removeEventListener(name, listener);
-      }
-      es.removeEventListener('open', onOpen);
-      es.removeEventListener('error', onError);
-      es.close();
-    },
-  };
-}
-
 /**
  * 按 goletter/hyperf-sse 约定：
  * 1) POST /sse/ticket（Authorization）换短时 ticket
- * 2) GET /sse/connect?ticket= 建立长连接
+ * 2) GET /sse/connect?ticket=（Authorization）建立长连接
  *
- * 原生 EventSource 不能自定义请求头。加密通道开启时改用 fetch，
- * 以便带上 X-SC-Session-Id，避免后端返回 428 Secure channel required。
+ * 原生 EventSource 不能自定义请求头，统一用 fetch 携带 Authorization。
+ * 加密通道开启时额外携带 X-SC-Session-Id。
  */
 export function createSse(options: SseOptions = {}): SseConnection {
   const {
@@ -289,8 +259,7 @@ export function createSse(options: SseOptions = {}): SseConnection {
   let aborted = false;
   let stream: null | SseStream = null;
   let reconnectTimer: null | ReturnType<typeof setTimeout> = null;
-  const eventNames = [...new Set(events)];
-  const eventNameSet = new Set(eventNames);
+  const eventNameSet = new Set(events);
 
   const clearReconnectTimer = () => {
     if (reconnectTimer) {
@@ -352,9 +321,7 @@ export function createSse(options: SseOptions = {}): SseConnection {
         },
       });
 
-      stream = SECURE_CHANNEL_DEFAULT
-        ? await openSecureSseStream(url, handlers)
-        : openNativeSseStream(url, [...eventNames, 'server_close'], handlers);
+      stream = openSseStream(url, handlers);
     } catch (error) {
       if (aborted) return;
       onError?.(error);

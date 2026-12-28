@@ -34,7 +34,7 @@ export async function loginApi(data: AuthApi.LoginParams) {
     secureConfig(false),
   );
   if (res.data?.token && SECURE_CHANNEL_DEFAULT) {
-    await ensureSecureSession(baseRequestClient);
+    await ensureSecureSession(baseRequestClient, res.data.token);
   }
   return res.data; // 这样直接返回 { token: ... }
 }
