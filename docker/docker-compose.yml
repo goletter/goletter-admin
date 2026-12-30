@@ -1,0 +1,10 @@
+services:
+  goletter-admin:
+    image: nginx
+    ports:
+      - 8014:8014
+    container_name: 'goletter-admin'
+    restart: unless-stopped
+    volumes:
+      - ../dist:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf
