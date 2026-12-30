@@ -8,7 +8,7 @@ const routes: RouteRecordRaw[] = [
       hideInBreadcrumb: true,
       hideInTab: false,
     },
-    name: 'MerchantWorkspace',
+    name: 'CustomerWorkspace',
     path: '/workspace',
     component: () => import('#/views/workspace.vue'),
   },

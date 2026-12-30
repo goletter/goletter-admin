@@ -2,7 +2,7 @@ import type { RouteRecordRaw } from 'vue-router';
 
 const routes: RouteRecordRaw[] = [
   {
-    name: 'OperationsWorkspace',
+    name: 'OperationWorkspace',
     path: '/workspace',
     component: () => import('#/views/workspace.vue'),
     meta: {
